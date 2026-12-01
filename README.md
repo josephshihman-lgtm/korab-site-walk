@@ -23,6 +23,11 @@ It is plain HTML, CSS and JavaScript, so it needs no installs or build tools.
 4. Later: LED retrofit savings and BC Hydro calculator. The data already stores watts, lamps
    and hours per fixture line; `annualHours()` in `js/summary.js` is ready for this.
 
+## Live app
+https://josephshihman-lgtm.github.io/korab-site-walk/ (GitHub Pages, from the `main` branch of
+github.com/josephshihman-lgtm/korab-site-walk). Every upload to `main` updates it within a minute or two.
+Remember to bump `VERSION` in `sw.js` so phones fetch the new version.
+
 ## Run it on this computer
 In PowerShell, from this folder:
 
