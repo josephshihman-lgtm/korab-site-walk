@@ -28,6 +28,16 @@ https://josephshihman-lgtm.github.io/korab-site-walk/ (GitHub Pages, from the `m
 github.com/josephshihman-lgtm/korab-site-walk). Every upload to `main` updates it within a minute or two.
 Remember to bump `VERSION` in `sw.js` so phones fetch the new version.
 
+## Google Cloud setup (done 2026-12-01)
+- Project: **Korab Site Walk** (ID `korab-site-walk`), owned by the personal Gmail account
+- APIs turned on: Google Drive API, Google Sheets API
+- Sign-in screen (Google Auth Platform): External, **Testing** mode. Only listed test users can sign in;
+  add more at console.cloud.google.com > Google Auth Platform > Audience > Test users
+- OAuth client "Korab Site Walk web app" (Web application). Allowed origins:
+  `https://josephshihman-lgtm.github.io` and `http://localhost:8770`. Client ID is in `js/config.js`.
+  No client secret is used (the app signs in from the browser).
+- Access asked for: `drive.file` only (the app sees only the files it creates)
+
 ## Run it on this computer
 In PowerShell, from this folder:
 
