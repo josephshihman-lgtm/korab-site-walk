@@ -1,9 +1,10 @@
 // Service worker: keeps a copy of the app on the phone so it opens with no signal.
 // Bump VERSION whenever app files change, so phones pick up the new copy.
-const VERSION = 'ksw-v1';
+const VERSION = 'ksw-v2';
 const SHELL = [
   './', './index.html', './css/app.css', './manifest.webmanifest',
   './js/app.js', './js/db.js', './js/presets.js', './js/summary.js', './js/export.js',
+  './js/config.js', './js/sync.js', './js/xlsx.js', './js/pdf.js',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
 

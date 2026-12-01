@@ -15,13 +15,17 @@ It is plain HTML, CSS and JavaScript, so it needs no installs or build tools.
 - Works fully offline: data in the phone's storage (IndexedDB), app cached by a service worker
 - Dark high-contrast mode by default, light mode toggle; installable to the home screen
 
+## Round 2 (done)
+- Google sign-in and Drive sync (`js/sync.js`): folder "Korab Site Walks", one Google Sheet per visit
+  (Inventory by area / Inventory by type / Details) and a "... - Photos" folder per visit.
+  Syncs a few seconds after changes and when back online; status button in the top bar.
+  Sync only writes to Drive; the phone's copy is never changed or deleted by it.
+  Photos deleted on the phone go to the Drive bin. Deleting a visit keeps its Drive copy.
+- Export / share: branded PDF summary (`js/pdf.js`), Excel .xlsx (`js/xlsx.js`), CSV. No outside libraries.
+
 ## Still to do
-1. Free hosting (GitHub Pages / Netlify) so it opens on the phone
-2. Google sign-in and Drive sync: "Korab Site Walks" folder, one Google Sheet per visit
-   (Inventory by area / Inventory by type / Details) and a photos subfolder per visit
-3. .xlsx export and a branded PDF summary (Korab Electric, 778-926-7940, joseph@korabelectric.com)
-4. Later: LED retrofit savings and BC Hydro calculator. The data already stores watts, lamps
-   and hours per fixture line; `annualHours()` in `js/summary.js` is ready for this.
+- Later: LED retrofit savings and BC Hydro calculator. The data already stores watts, lamps
+  and hours per fixture line; `annualHours()` in `js/summary.js` is ready for this.
 
 ## Live app
 https://josephshihman-lgtm.github.io/korab-site-walk/ (GitHub Pages, from the `main` branch of
@@ -49,7 +53,9 @@ Then open http://localhost:8770 . Close the window to stop.
 - `index.html`, `css/app.css` - page and look
 - `js/app.js` - screens and buttons
 - `js/presets.js` - the area and fixture lists (edit here to change the buttons)
-- `js/summary.js` - totals; `js/export.js` - CSV; `js/db.js` - storage on the phone
+- `js/summary.js` - totals; `js/export.js` - shared tables + CSV; `js/db.js` - storage on the phone
+- `js/sync.js` - Google sign-in and Drive/Sheets sync; `js/config.js` - Google client ID and company details
+- `js/pdf.js`, `js/xlsx.js` - PDF and Excel builders
 - `sw.js` - offline cache. **Bump `VERSION` in sw.js whenever you change app files**, so phones get the update.
 - `manifest.webmanifest`, `icons/` - home-screen install (`tools/make-icons.ps1` redraws the PNG icons)
 - `serve.ps1` - local test server only (port 8770)

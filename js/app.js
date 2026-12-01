@@ -3,6 +3,9 @@ import * as db from './db.js';
 import { AREA_PRESETS, FIXTURE_PRESETS, LAMP_TYPES, HOURS_OPTIONS, BUILDING_TYPES, fixturePreset } from './presets.js';
 import { summarize, detailRows, hoursLabel } from './summary.js';
 import { visitToCSV, fileBaseName, shareOrDownload } from './export.js';
+import { visitToXlsx } from './xlsx.js';
+import { visitToPdf } from './pdf.js';
+import * as sync from './sync.js';
 
 const app = document.getElementById('app');
 const sheet = document.getElementById('sheet');
@@ -37,8 +40,7 @@ function saveNow(v = current) {
   clearTimeout(saveTimer);
   pendingVisit = null;
   v.updatedAt = Date.now();
-  v.sync = { ...(v.sync || {}), dirty: true };
-  chain = chain.then(() => db.putVisit(v)).catch(err => {
+  chain = chain.then(() => db.putVisit(v)).then(() => sync.scheduleSync()).catch(err => {
     console.error(err);
     toast('Could not save on this phone: ' + err.message, 6000);
   });
@@ -58,13 +60,13 @@ function header(title, back) {
   return `<header class="top">
     ${back ? `<a class="icon-btn" href="${back}" aria-label="Back">&#8249;</a>` : '<span class="logo">&#9889;</span>'}
     <h1>${esc(title)}</h1>
-    <span class="net" data-net></span>
+    <button class="sync-pill" data-action="sync-pill" data-sync aria-label="Google Drive sync status"></button>
     <button class="icon-btn" data-action="theme" aria-label="Switch dark / light">&#9680;</button>
   </header>`;
 }
 
-function syncBadge(v) {
-  if (v.sync && !v.sync.dirty && v.sync.syncedAt) return '<span class="badge ok">Synced</span>';
+function syncBadge(v, m) {
+  if (!sync.isDirty(v, m)) return '<span class="badge ok">Synced</span>';
   return '<span class="badge warn">Not synced</span>';
 }
 
@@ -87,14 +89,27 @@ function counterCtl(label, value, key) {
   </div>`;
 }
 
+// The little status button in the top bar.
 function updateNet() {
-  for (const el of document.querySelectorAll('[data-net]')) {
-    el.textContent = navigator.onLine ? '' : 'Offline';
-    el.classList.toggle('show', !navigator.onLine);
-  }
+  const st = sync.state;
+  const n = st.pending;
+  const offline = !navigator.onLine;
+  let text, cls;
+  if (!st.account) { text = offline ? 'Offline' : 'Drive off'; cls = 'off'; }
+  else if (offline) { text = n ? `Offline · ${n} to sync` : 'Offline'; cls = n ? 'warn' : 'off'; }
+  else if (st.status === 'syncing') { text = 'Syncing...'; cls = 'busy'; }
+  else if (st.status === 'error') { text = 'Sync problem'; cls = 'bad'; }
+  else if (n && st.status === 'needs-signin') { text = `Tap to sync (${n})`; cls = 'warn'; }
+  else if (n) { text = `${n} not synced`; cls = 'warn'; }
+  else { text = 'Synced ✓'; cls = 'ok'; }
+  for (const el of document.querySelectorAll('[data-sync]')) { el.textContent = text; el.className = `sync-pill ${cls}`; }
 }
 window.addEventListener('online', updateNet);
 window.addEventListener('offline', updateNet);
+sync.onChange(() => {
+  updateNet();
+  if (location.hash === '#/sync') renderSyncScreen();
+});
 
 // ---------- router ----------
 async function route() {
@@ -106,6 +121,7 @@ async function route() {
   try {
     if (!parts.length) await renderHome();
     else if (parts[0] === 'new') renderVisitForm(null);
+    else if (parts[0] === 'sync') renderSyncScreen();
     else if (parts[0] === 'visit') {
       const v = await db.getVisit(parts[1]);
       if (!v) { location.replace('#/'); return; }
@@ -116,7 +132,7 @@ async function route() {
         const a = v.areas.find(x => x.id === parts[3]);
         if (!a) { location.replace(`#/visit/${v.id}`); return; }
         renderArea(v, a);
-      } else renderVisit(v);
+      } else renderVisit(v, await db.getMeta(v.id));
     } else location.replace('#/');
   } catch (e) {
     console.error(e);
@@ -130,6 +146,7 @@ window.addEventListener('hashchange', async () => { await flush(); route(); wind
 async function renderHome() {
   current = null;
   const visits = (await db.getAllVisits()).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.updatedAt - a.updatedAt);
+  const metas = new Map((await db.getAllMeta()).map(m => [m.visitId, m]));
   app.innerHTML = `${header('Korab Site Walk')}
   <main class="page">
     ${visits.length ? '<h2>Site visits</h2>' : '<div class="empty">No site visits yet.<br>Tap <b>+ New site visit</b> to start.</div>'}
@@ -140,9 +157,14 @@ async function renderHome() {
           <div class="row-title">${esc(v.building || 'Untitled building')}</div>
           <div class="row-sub">${esc(fmtDate(v.date))} &middot; ${esc(v.type || '')}${v.address ? ' &middot; ' + esc(v.address) : ''}</div>
           <div class="row-sub">${v.areas.length} area${v.areas.length === 1 ? '' : 's'} &middot; ${s.totals.fixtures} fixtures &middot; ${s.totals.emergency} emergency &middot; ${s.totals.exitTotal} exit</div>
-        </div>${syncBadge(v)}</a></li>`;
+        </div>${syncBadge(v, metas.get(v.id))}</a></li>`;
     }).join('')}</ul>
-    <p class="muted small center">Everything is saved on this phone, even with no signal.<br>Google Drive sync is the next step.</p>
+    <h2>Google Drive</h2>
+    <a class="row" href="#/sync"><div class="row-main">
+      <div class="row-title">${sync.state.account ? 'Google Drive sync' : 'Sign in to sync to Google Drive'}</div>
+      <div class="row-sub">${sync.state.account ? esc(sync.state.account) : 'Each visit becomes a Google Sheet, with a photos folder'}</div>
+    </div><span class="chev">&#8250;</span></a>
+    <p class="muted small center">Everything is saved on this phone first, even with no signal.</p>
   </main>
   <footer class="bar"><a class="btn primary" href="#/new">+ New site visit</a></footer>`;
 }
@@ -150,7 +172,7 @@ async function renderHome() {
 // ---------- screen: new / edit visit ----------
 function newVisit(d) {
   return { id: uid(), building: '', address: '', type: 'Strata', contact: '', date: todayISO(), note: '', areas: [],
-    createdAt: Date.now(), updatedAt: Date.now(), sync: { dirty: true, syncedAt: null }, ...d };
+    createdAt: Date.now(), updatedAt: Date.now(), ...d };
 }
 
 function renderVisitForm(v) {
@@ -180,14 +202,19 @@ function renderVisitForm(v) {
 }
 
 // ---------- screen: one visit ----------
-function renderVisit(v) {
+function renderVisit(v, m) {
   const s = summarize(v);
+  const links = [
+    m?.sheetId ? `<a class="btn small" href="${sync.sheetUrl(m.sheetId)}" target="_blank" rel="noopener">Open Google Sheet</a>` : '',
+    m?.photosFolderId ? `<a class="btn small" href="${sync.folderUrl(m.photosFolderId)}" target="_blank" rel="noopener">Photos in Drive</a>` : '',
+  ].join('');
   app.innerHTML = `${header(v.building || 'Untitled building', '#/')}
   <main class="page">
     <section class="card info">
       <div class="row-title">${esc(v.address || 'No address entered')}</div>
       <div class="muted">${esc(v.type)} &middot; ${esc(fmtDate(v.date))}${v.contact ? ' &middot; Contact: ' + esc(v.contact) : ''}</div>
-      <div class="info-actions">${syncBadge(v)}<a class="btn small" href="#/visit/${v.id}/edit">Edit details</a></div>
+      <div class="info-actions">${syncBadge(v, m)}<a class="btn small" href="#/visit/${v.id}/edit">Edit details</a></div>
+      ${links ? `<div class="info-links">${links}</div>` : ''}
     </section>
     <h2>Areas</h2>
     ${v.areas.length ? '' : '<div class="empty">No areas yet. Tap <b>+ Add area</b> below.</div>'}
@@ -202,7 +229,7 @@ function renderVisit(v) {
     ${noteField('visit-note', v.note)}
     <h2>More</h2>
     <div class="grid2">
-      <button class="btn" data-action="export-csv">Export CSV</button>
+      <button class="btn" data-action="export-menu">Export / share</button>
       <button class="btn" data-action="duplicate">Duplicate visit</button>
       <button class="btn danger" data-action="delete-visit">Delete visit</button>
     </div>
@@ -433,7 +460,64 @@ function renderSummary(v) {
         || '<tr><td colspan="7" class="muted">No fixtures counted yet</td></tr>'}</tbody>
     </table></div>
   </main>
-  <footer class="bar"><a class="btn" href="#/visit/${v.id}">&#8249; Visit</a><button class="btn primary" data-action="export-csv">Export CSV</button></footer>`;
+  <footer class="bar"><a class="btn" href="#/visit/${v.id}">&#8249; Visit</a><button class="btn primary" data-action="export-menu">Export / share</button></footer>`;
+}
+
+// ---------- Google Drive screen ----------
+function renderSyncScreen() {
+  const st = sync.state;
+  const ago = t => (t ? new Date(t).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' }) : 'never');
+  const statusText = !st.account ? 'Not signed in'
+    : !navigator.onLine ? 'Offline - will sync when you have signal'
+    : st.status === 'syncing' ? (st.message || 'Syncing...')
+    : st.status === 'error' ? 'Last sync did not finish'
+    : st.pending && st.status === 'needs-signin' ? 'Google sign-in has expired - tap Sync now'
+    : st.pending ? `${st.pending} visit${st.pending === 1 ? '' : 's'} waiting to sync`
+    : 'Everything is synced';
+  const root = sync.rootFolderId();
+  app.innerHTML = `${header('Google Drive', '#/')}
+  <main class="page">
+    <section class="card">
+      ${st.account ? `<div class="muted small">Signed in as</div><div class="row-title">${esc(st.account)}</div>` : `<div class="row-title">Sync your visits to Google Drive</div>
+        <p class="muted">Each visit becomes a Google Sheet (Inventory by area, Inventory by type, Details) in a folder called <b>Korab Site Walks</b>, with a folder of that visit's photos.</p>`}
+      <p><b>Status:</b> ${esc(statusText)}<br><span class="muted small">Last sync: ${esc(ago(st.lastSync))}</span></p>
+      ${st.status === 'error' && st.message ? `<p class="error-box">${esc(st.message)}</p>` : ''}
+      ${st.account
+        ? `<div class="grid2"><button class="btn primary" data-action="sync-now">Sync now</button>${root ? `<a class="btn" href="${sync.folderUrl(root)}" target="_blank" rel="noopener">Open Drive folder</a>` : ''}</div>`
+        : '<button class="btn primary" data-action="sign-in">Sign in with Google</button>'}
+    </section>
+    <h2>How it works</h2>
+    <ul class="help">
+      <li>Everything is saved on this phone first. Sync only copies it to Drive - a failed sync never loses anything.</li>
+      <li>It syncs by itself a few seconds after changes, and when your signal comes back.</li>
+      <li>Google asks you to sign in again about every hour of use; if the top button says <b>Tap to sync</b>, tap it.</li>
+      <li>The app can only see the files it creates in your Drive, nothing else.</li>
+      <li>Deleting a visit on the phone keeps its copy in Drive.</li>
+    </ul>
+    ${st.account ? '<button class="btn danger" data-action="sign-out">Sign out of Google</button>' : ''}
+  </main>`;
+  updateNet();
+}
+
+function exportMenu() {
+  openSheet(`<h2>Export / share</h2>
+    <div class="stack">
+      <button class="btn primary" data-action="export-pdf">PDF summary (Korab Electric)</button>
+      <button class="btn" data-action="export-xlsx">Excel spreadsheet (.xlsx)</button>
+      <button class="btn" data-action="export-csv">CSV file</button>
+    </div>
+    <p class="muted small">On a phone this opens the share menu, so you can save to Drive, email or text it.</p>`);
+}
+
+async function exportFile(kind) {
+  await flush();
+  const base = fileBaseName(current);
+  try {
+    if (kind === 'pdf') await shareOrDownload(visitToPdf(current), base + '.pdf');
+    else if (kind === 'xlsx') await shareOrDownload(visitToXlsx(current), base + '.xlsx');
+    else await shareOrDownload(new Blob([visitToCSV(current)], { type: 'text/csv' }), base + '.csv');
+  } catch (e) { toast('Export failed: ' + e.message, 5000); }
+  closeSheet();
 }
 
 // ---------- sheet (pop-up panel) ----------
@@ -476,8 +560,8 @@ function startMic(btn) {
 async function onField(el) {
   const f = el.dataset.field;
   if (f.startsWith('photo-note:')) {
-    const p = await db.getPhoto(f.slice(11));
-    if (p) { p.note = el.value; p.synced = false; await db.putPhoto(p); current.sync = { ...(current.sync || {}), dirty: true }; saveSoon(); }
+    await db.updatePhoto(f.slice(11), x => ({ ...x, note: el.value }));
+    saveSoon();
     return;
   }
   const a = currentArea();
@@ -531,13 +615,17 @@ const actions = {
   async 'delete-area'() {
     const a = currentArea();
     if (!confirm(`Delete "${a.name}" with all its counts and photos? This cannot be undone.`)) return;
+    const driveIds = (await db.getPhotosForArea(a.id)).map(p => p.driveId).filter(Boolean);
+    if (driveIds.length) await db.updateMeta(current.id, m => ({ ...m, pendingDeletes: [...(m.pendingDeletes || []), ...driveIds] }));
+    await db.deletePhotosForArea(a.id);
     current.areas = current.areas.filter(x => x.id !== a.id);
     await saveNow();
-    await db.deletePhotosForArea(a.id);
     location.replace(`#/visit/${current.id}`);
   },
   async 'delete-visit'() {
-    if (!confirm(`Delete the visit "${current.building}" with all its areas and photos from this phone? This cannot be undone.`)) return;
+    const m = await db.getMeta(current.id);
+    const kept = m?.sheetId ? '\n\nIts copy in Google Drive is kept.' : '';
+    if (!confirm(`Delete the visit "${current.building}" with all its areas and photos from this phone? This cannot be undone.${kept}`)) return;
     clearTimeout(saveTimer);
     pendingVisit = null;
     await chain;
@@ -551,7 +639,7 @@ const actions = {
     copy.building = `${current.building} (copy)`;
     copy.date = todayISO();
     copy.createdAt = Date.now();
-    copy.sync = { dirty: true, syncedAt: null };
+    delete copy.sync;
     for (const a of copy.areas) {
       const newId = uid();
       idMap.set(a.id, newId);
@@ -559,22 +647,38 @@ const actions = {
       for (const f of a.fixtures) f.id = uid();
     }
     await saveNow(copy);
-    for (const p of await db.getPhotosForVisit(current.id)) {
-      await db.putPhoto({ ...p, id: uid(), visitId: copy.id, areaId: idMap.get(p.areaId), synced: false });
+    for (const { driveId, syncedNote, ...p } of await db.getPhotosForVisit(current.id)) {
+      await db.putPhoto({ ...p, id: uid(), visitId: copy.id, areaId: idMap.get(p.areaId) });
     }
     toast('Visit duplicated');
     location.hash = `#/visit/${copy.id}`;
   },
-  async 'export-csv'() {
-    await flush();
-    const blob = new Blob([visitToCSV(current)], { type: 'text/csv' });
-    shareOrDownload(blob, fileBaseName(current) + '.csv');
+  'export-menu': exportMenu,
+  'export-pdf': () => exportFile('pdf'),
+  'export-xlsx': () => exportFile('xlsx'),
+  'export-csv': () => exportFile('csv'),
+  'sync-pill'() {
+    const st = sync.state;
+    if (!st.account || st.status === 'error' || !navigator.onLine || !st.pending) location.hash = '#/sync';
+    else sync.syncAll({ fromTap: true });
+  },
+  async 'sign-in'() {
+    try { await sync.signIn(); toast('Signed in - syncing now'); sync.syncAll(); }
+    catch (e) { toast(e.message, 6000); }
+  },
+  'sync-now': () => sync.syncAll({ fromTap: true }),
+  'sign-out'() {
+    if (!confirm('Sign out of Google? Your visits stay on this phone; they just stop syncing until you sign in again.')) return;
+    sync.signOut();
   },
   mic: startMic,
   'open-photo': el => openPhoto(el.dataset.id),
   async 'delete-photo'(el) {
     if (!confirm('Delete this photo?')) return;
+    const p = await db.getPhoto(el.dataset.id);
+    if (p?.driveId) await db.updateMeta(current.id, m => ({ ...m, pendingDeletes: [...(m.pendingDeletes || []), p.driveId] }));
     await db.deletePhoto(el.dataset.id);
+    await saveNow();
     closeSheet();
     loadPhotos(currentArea());
   },
@@ -611,4 +715,4 @@ app.addEventListener('focusin', e => { if (e.target.classList.contains('count'))
 // ---------- start ----------
 navigator.storage?.persist?.();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(e => console.warn('Offline mode not available:', e));
-route();
+route().then(() => sync.syncAll());

@@ -36,8 +36,21 @@ h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .06em; color: v
   min-width: 48px; height: 48px; border: 0; border-radius: 12px; background: transparent; color: var(--text);
   font-size: 30px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
 }
-.net { display: none; font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 99px; background: var(--surface2); color: var(--warn); }
-.net.show { display: inline-block; }
+.sync-pill {
+  flex: none; max-width: 46%; min-height: 40px; padding: 0 12px; border-radius: 99px; border: 1.5px solid var(--line);
+  background: var(--surface); color: var(--muted); font: inherit; font-size: 13px; font-weight: 750; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.sync-pill.ok { color: var(--ok); border-color: var(--ok); }
+.sync-pill.warn { color: var(--warn); border-color: var(--warn); }
+.sync-pill.bad { color: var(--danger); border-color: var(--danger); }
+.sync-pill.busy { color: var(--text); }
+.info-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.stack { display: flex; flex-direction: column; gap: 10px; }
+.help { padding-left: 20px; color: var(--muted); }
+.help li { margin-bottom: 8px; }
+.error-box { border: 1.5px solid var(--danger); color: var(--danger); border-radius: 12px; padding: 10px 12px; }
+.card p { margin: 10px 0; }
 
 .page { padding: 12px 14px calc(110px + env(safe-area-inset-bottom)); max-width: 760px; margin: 0 auto; }
 

@@ -1,9 +1,11 @@
 // Everything is stored on the phone in IndexedDB.
 // "visits" holds one record per site visit (areas and fixtures inside it).
 // "photos" holds each photo separately so visits stay small and fast.
+// "meta" holds Google Drive sync bookkeeping per visit (sheet id, last synced version),
+// kept apart from the visit so the screens and the sync never overwrite each other.
 
 const DB_NAME = 'korab-site-walk';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 let dbPromise;
 
 function open() {
@@ -17,7 +19,9 @@ function open() {
         s.createIndex('visitId', 'visitId');
         s.createIndex('areaId', 'areaId');
       }
+      if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta', { keyPath: 'visitId' });
     };
+    r.onblocked = () => alert('Please close other open copies of Korab Site Walk, then reopen it.');
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
   });
@@ -47,8 +51,9 @@ function deleteByIndex(t, indexName, key) {
 
 export async function deleteVisit(id) {
   const d = await open();
-  const t = d.transaction(['visits', 'photos'], 'readwrite');
+  const t = d.transaction(['visits', 'photos', 'meta'], 'readwrite');
   t.objectStore('visits').delete(id);
+  t.objectStore('meta').delete(id);
   deleteByIndex(t, 'visitId', id);
   return done(t);
 }
@@ -58,6 +63,27 @@ export async function putPhoto(p) { const { t, s } = await store('photos', 'read
 export async function deletePhoto(id) { const { t, s } = await store('photos', 'readwrite'); s.delete(id); return done(t); }
 export async function getPhotosForArea(areaId) { const { s } = await store('photos'); return req(s.index('areaId').getAll(areaId)); }
 export async function getPhotosForVisit(visitId) { const { s } = await store('photos'); return req(s.index('visitId').getAll(visitId)); }
+// Read-change-write in one step, so two parts of the app can't overwrite each other.
+async function update(storeName, key, fn, makeNew) {
+  const { t, s } = await store(storeName, 'readwrite');
+  const cur = await req(s.get(key));
+  const base = cur || (makeNew ? makeNew() : null);
+  let next = null;
+  if (base) { next = fn(base) || base; s.put(next); }
+  await done(t);
+  return next;
+}
+export const updatePhoto = (id, fn) => update('photos', id, fn);
+export const updateMeta = (visitId, fn) => update('meta', visitId, fn, () => ({ visitId }));
+export async function getMeta(visitId) { const { s } = await store('meta'); return req(s.get(visitId)); }
+export async function getAllMeta() { const { s } = await store('meta'); return req(s.getAll()); }
+export async function getAllPhotoMeta() {
+  // every photo without its picture data (for clearing Drive links)
+  const { s } = await store('photos');
+  const all = await req(s.getAll());
+  return all.map(({ blob, ...rest }) => rest);
+}
+
 export async function deletePhotosForArea(areaId) {
   const { t } = await store('photos', 'readwrite');
   deleteByIndex(t, 'areaId', areaId);
