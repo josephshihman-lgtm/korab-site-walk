@@ -1,0 +1,40 @@
+# Korab Site Walk
+
+A phone app (Progressive Web App) for recording lighting inventory on electrical site walks.
+It is plain HTML, CSS and JavaScript, so it needs no installs or build tools.
+
+## What works now (round 1)
+- Site visits: create, edit, duplicate, delete; list of past visits
+- Areas from quick presets or a typed name, with automatic numbering (Staircase #1, #2)
+- Fixtures per area with big +/- counters; optional lamp type, watts, lamps per fixture, hours
+- Emergency lights, and exit signs split into "already LED" and "not LED"
+- Photos per area (camera or gallery) with an optional note
+- Notes per area and per visit, with voice-to-text where the browser supports it (needs signal)
+- Summary: inventory by area, inventory by type, and fixture details, with totals
+- CSV export (opens in Excel / Google Sheets)
+- Works fully offline: data in the phone's storage (IndexedDB), app cached by a service worker
+- Dark high-contrast mode by default, light mode toggle; installable to the home screen
+
+## Still to do
+1. Free hosting (GitHub Pages / Netlify) so it opens on the phone
+2. Google sign-in and Drive sync: "Korab Site Walks" folder, one Google Sheet per visit
+   (Inventory by area / Inventory by type / Details) and a photos subfolder per visit
+3. .xlsx export and a branded PDF summary (Korab Electric, 778-926-7940, joseph@korabelectric.com)
+4. Later: LED retrofit savings and BC Hydro calculator. The data already stores watts, lamps
+   and hours per fixture line; `annualHours()` in `js/summary.js` is ready for this.
+
+## Run it on this computer
+In PowerShell, from this folder:
+
+    powershell -NoProfile -ExecutionPolicy Bypass -File serve.ps1
+
+Then open http://localhost:8770 . Close the window to stop.
+
+## Files
+- `index.html`, `css/app.css` - page and look
+- `js/app.js` - screens and buttons
+- `js/presets.js` - the area and fixture lists (edit here to change the buttons)
+- `js/summary.js` - totals; `js/export.js` - CSV; `js/db.js` - storage on the phone
+- `sw.js` - offline cache. **Bump `VERSION` in sw.js whenever you change app files**, so phones get the update.
+- `manifest.webmanifest`, `icons/` - home-screen install (`tools/make-icons.ps1` redraws the PNG icons)
+- `serve.ps1` - local test server only (port 8770)
